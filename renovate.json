@@ -1,0 +1,25 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Go modules, the ocb manifest, the Dockerfile and the workflow pins. The OpenTelemetry modules move together, in one PR: the exporter's go.mod and distro/manifest.yaml must name the same collector version (the manifest's otelcol_version is what the Dockerfile and CI build with). Nothing automerges: cd.yml builds the image the cluster runs.",
+  "extends": [
+    "github>tnoff/github-workflows//renovate/default-github",
+    "github>tnoff/github-workflows//renovate/no-automerge"
+  ],
+  "packageRules": [
+    {
+      "description": "One PR for the collector and its contrib components, so a bump never leaves the exporter and the distro on different versions.",
+      "matchPackageNames": [
+        "go.opentelemetry.io/collector/**",
+        "github.com/open-telemetry/opentelemetry-collector-contrib/**",
+        "go.opentelemetry.io/otel/**"
+      ],
+      "groupName": "opentelemetry collector"
+    },
+    {
+      "description": "The OCI SDK cuts a release most weekdays: one PR a week.",
+      "matchPackageNames": ["github.com/oracle/oci-go-sdk/**"],
+      "groupName": "oci sdk",
+      "schedule": ["before 6am on wednesday"]
+    }
+  ]
+}

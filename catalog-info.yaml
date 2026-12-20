@@ -1,0 +1,22 @@
+# Backstage catalog descriptor. Discovered automatically -- the portal's GitHub provider reads
+# catalog-info.yaml from the default branch of every repo the tnoff-backstage App can see.
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: otelcol-oci
+  description: >-
+    An OpenTelemetry Collector build with an OCI Object Storage exporter, made with ocb. The exporter is laid out as a
+    component of opentelemetry-collector-contrib so it can be proposed there. Built as an arm64 image for the
+    telemetry archiver (tnoff/docker-apps#1945), which wrote to Object Storage through an rclone S3 gateway sidecar.
+  annotations:
+    backstage.io/techdocs-ref: dir:.
+  tags:
+    - go
+    - opentelemetry
+spec:
+  type: service
+  owner: group:default/admin
+  lifecycle: experimental
+  system: monitoring
+  dependsOn:
+    - component:default/github-workflows

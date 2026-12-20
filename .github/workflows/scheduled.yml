@@ -1,0 +1,42 @@
+name: Scheduled
+
+# Weekly Renovate and stale-branch cleanup. The cron is the weekly slot terraform derives for this repo
+# (infra/repos.tf weekly_schedules: md5 of the name); a manual run does Renovate only by default, since that is
+# nearly always the reason to run it by hand.
+
+on:
+  schedule:
+    - cron: '11 9 * * 3'
+  workflow_dispatch:
+    inputs:
+      renovate:
+        description: 'Run Renovate'
+        type: boolean
+        default: true
+      branch_cleanup:
+        description: 'Prune stale automation branches'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  renovate:
+    name: Renovate
+    if: github.event_name == 'schedule' || inputs.renovate
+    uses: tnoff/github-workflows/.github/workflows/renovate.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # renovate-v1.1.11
+    secrets:
+      app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+      app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
+  branch-cleanup:
+    name: Branch cleanup
+    if: github.event_name == 'schedule' || inputs.branch_cleanup
+    permissions:
+      contents: write
+      pull-requests: read
+    uses: tnoff/github-workflows/.github/workflows/branch-cleanup.yml@adea087c43d56fd13d5b1abf2d5f2ba3e695784d  # branch-cleanup-v1.0.0
+    with:
+      age_days: 30
+      dry_run: false

@@ -1,0 +1,155 @@
+name: CI
+
+# Pull-request checks, shaped like the rest of the fleet (see tnoff/s3-client): one `changes` job decides what
+# runs, the secret scan always runs, and `CI result` is the one context the branch ruleset requires.
+
+on:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+
+  # Decides which checks a PR needs, from the files it changes.
+  #
+  #   tests      anything that is not known prose: root *.md, docs/**.md, catalog-info.yaml, renovate.json,
+  #              CODEOWNERS, LICENSE. A deny-list on purpose, so a new kind of file runs the Go checks.
+  #   workflows  .github/
+  #
+  # The secret scan is not gated: a committed token is exactly what a docs-only PR can carry.
+  #
+  # MUST stay a job-level `if:` below, never a workflow-level `paths:` filter: a required check that never reports
+  # blocks the PR forever, where a skipped job scores as success. An empty diff runs everything, and a git error
+  # fails this job (set -e), which fails `CI result`: the PR is blocked rather than quietly skipped.
+  changes:
+    name: Detect what changed
+    runs-on: ubuntu-26.04
+    outputs:
+      tests: ${{ steps.filter.outputs.tests }}
+      workflows: ${{ steps.filter.outputs.workflows }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Filter
+        id: filter
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --quiet origin "${BASE_REF}"
+          FILES="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
+          echo "changed files:"
+          printf '%s\n' "${FILES}" | sed -n 's/^/  /p'
+
+          tests=false
+          workflows=false
+          if [ -z "${FILES}" ]; then
+            tests=true
+            workflows=true
+          else
+            if printf '%s\n' "${FILES}" \
+                | grep -vqE '^([^/]+\.md|docs/.*\.md|exporter/[^/]+/README\.md|catalog-info\.yaml|renovate\.json|LICENSE|\.github/CODEOWNERS)$'; then
+              tests=true
+            fi
+            if printf '%s\n' "${FILES}" | grep -qE '^\.github/'; then
+              workflows=true
+            fi
+          fi
+          echo "tests: ${tests}"
+          echo "workflows: ${workflows}"
+          {
+            echo "tests=${tests}"
+            echo "workflows=${workflows}"
+          } >> "$GITHUB_OUTPUT"
+
+  checks:
+    name: Secrets and workflow contracts
+    needs: changes
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Scan for secrets
+        uses: tnoff/github-workflows/actions/trufflehog@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-trufflehog-v1.0.0
+
+      - name: Check workflow contracts
+        if: needs.changes.outputs.workflows == 'true'
+        uses: tnoff/github-workflows/actions/check-workflow-contracts@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-check-workflow-contracts-v1.0.0
+
+  test:
+    name: Exporter tests and collector build
+    needs: changes
+    if: needs.changes.outputs.tests == 'true'
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: exporter/ociobjectstorageexporter/go.mod
+          cache-dependency-path: exporter/ociobjectstorageexporter/go.sum
+
+      - name: Format
+        working-directory: exporter/ociobjectstorageexporter
+        run: |
+          test -z "$(gofmt -l .)" || { gofmt -l .; echo "::error::gofmt needed"; exit 1; }
+
+      - name: Vet
+        working-directory: exporter/ociobjectstorageexporter
+        run: go vet ./...
+
+      - name: Test
+        working-directory: exporter/ociobjectstorageexporter
+        run: go test -race -count=1 ./...
+
+      # metadata.yaml generates internal/metadata, documentation.md and the generated tests: stale ones fail here.
+      - name: Check the generated files
+        working-directory: exporter/ociobjectstorageexporter
+        run: |
+          go tool mdatagen metadata.yaml
+          git diff --exit-code -- .
+
+      # Compiles the manifest: the exporter must build into a collector, not just on its own.
+      - name: Build the collector
+        working-directory: distro
+        run: |
+          OCB_VERSION="v$(sed -n 's/^ *otelcol_version: *//p' manifest.yaml)"
+          go run "go.opentelemetry.io/collector/cmd/builder@${OCB_VERSION}" --config manifest.yaml
+
+  result:
+    name: CI result
+    # The stable name for the branch ruleset to require; see tnoff/s3-client ci.yml for why it is not the jobs.
+    if: always()
+    needs: [changes, checks, test]
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Summarise
+        run: |
+          echo "changes: ${{ needs.changes.result }}"
+          echo "checks:  ${{ needs.checks.result }}"
+          echo "test:    ${{ needs.test.result }}"
+
+      - name: Fail if any job failed
+        # `skipped` is allowed: a PR that touches only prose skips the tests.
+        if: >-
+          needs.changes.result == 'failure' || needs.changes.result == 'cancelled' ||
+          needs.checks.result == 'failure' || needs.checks.result == 'cancelled' ||
+          needs.test.result == 'failure' || needs.test.result == 'cancelled'
+        run: |
+          echo "::error::One or more CI jobs did not pass."
+          exit 1
