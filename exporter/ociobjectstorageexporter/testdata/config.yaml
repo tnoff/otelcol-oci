@@ -1,0 +1,35 @@
+ociobjectstorage:
+  ociuploader:
+    region: us-sanjose-1
+    namespace: tnoff
+    bucket: telemetry_archive
+    auth: resource_principal
+
+ociobjectstorage/archive:
+  ociuploader:
+    region: us-sanjose-1
+    namespace: tnoff
+    bucket: telemetry_archive
+    base_prefix: logs
+    prefix: unknown
+    partition_format: year=%Y/month=%m/day=%d/hour=%H
+    partition_timezone: UTC
+    auth: resource_principal
+    storage_tier: Standard
+    compression: gzip
+    unique_key_func_name: uuidv7
+  marshaler: otlp_json
+  resource_attrs_to_ociobjectstorage:
+    prefix: service.name
+  sending_queue:
+    enabled: true
+  retry_on_failure:
+    enabled: false
+
+ociobjectstorage/config_file:
+  ociuploader:
+    region: us-ashburn-1
+    bucket: logs
+    auth: config_file
+    config_file: /etc/oci/config
+    profile: ARCHIVE

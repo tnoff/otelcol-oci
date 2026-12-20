@@ -1,0 +1,8 @@
+site_name: 'otelcol-oci'
+site_description: 'OpenTelemetry Collector build with an OCI Object Storage exporter'
+
+nav:
+  - Home: index.md
+
+plugins:
+  - techdocs-core

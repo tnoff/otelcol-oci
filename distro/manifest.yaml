@@ -1,0 +1,25 @@
+# The collector build of tnoff/otelcol-oci, made with ocb (the OpenTelemetry Collector Builder). Only the
+# components the telemetry archiver uses, plus the debug exporter for troubleshooting, so the image stays small
+# and a collector bump has little to break. The version below and the gomod versions move together: Renovate
+# bumps them in one PR (see renovate.json).
+dist:
+  name: otelcol-oci
+  description: OpenTelemetry Collector with the OCI Object Storage exporter
+  output_path: ./_build
+  version: 0.1.0
+  otelcol_version: 0.167.0
+
+receivers:
+  - gomod: go.opentelemetry.io/collector/receiver/otlpreceiver v1.73.0
+
+processors:
+  - gomod: go.opentelemetry.io/collector/processor/batchprocessor v0.167.0
+  - gomod: go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.167.0
+
+exporters:
+  - gomod: github.com/tnoff/otelcol-oci/exporter/ociobjectstorageexporter v0.0.0
+    path: ../exporter/ociobjectstorageexporter
+  - gomod: go.opentelemetry.io/collector/exporter/debugexporter v0.167.0
+
+extensions:
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/extension/healthcheckextension v0.167.0

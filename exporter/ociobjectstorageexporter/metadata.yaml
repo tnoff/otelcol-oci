@@ -1,0 +1,23 @@
+type: ociobjectstorage
+display_name: OCI Object Storage Exporter
+
+status:
+  class: exporter
+  stability:
+    development: [traces, metrics, logs]
+  distributions: []
+  codeowners:
+    active: [tnoff]
+
+sending_queue:
+  support: default
+
+tests:
+  # Start builds the OCI client, which needs credentials the generic lifecycle test cannot provide. The
+  # exporter's own tests start and shut it down against a fake Object Storage endpoint instead.
+  skip_lifecycle: true
+  goleak:
+    ignore:
+      top:
+        - "net/http.(*persistConn).writeLoop"
+        - "internal/poll.runtime_pollWait"
