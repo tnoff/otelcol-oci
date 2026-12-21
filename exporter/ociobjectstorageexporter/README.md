@@ -62,6 +62,31 @@ exporters:
 Other settings: `marshaler` (`otlp_json` default, or `otlp_proto`), `sending_queue`, `retry_on_failure` and
 `timeout`, as for other exporters.
 
+### Batching
+
+One request is one object, so batch to keep the object count down. Batch in the exporter's `sending_queue` rather than
+in a `batch` processor (which is deprecated):
+
+```yaml
+exporters:
+  ociobjectstorage:
+    # ...
+    sending_queue:
+      enabled: true
+      sizer: items
+      queue_size: 200000        # must be at least batch.min_size; counts items held, not requests
+      block_on_overflow: true   # back-pressure rather than dropping when the queue is full
+      batch:
+        sizer: items
+        flush_timeout: 5m       # an object is written at least this often
+        min_size: 20000
+        max_size: 40000
+```
+
+With `resource_attrs_to_ociobjectstorage` set, batches are kept per routing attribute (one per service, with the
+`prefix: service.name` example above), so a quiet service flushes on `flush_timeout` instead of waiting for
+`min_size`, and two services never share an object. Shutdown flushes what the queue holds.
+
 ### Authentication
 
 - `resource_principal`: the OCI SDK reads the `OCI_RESOURCE_PRINCIPAL_*` environment variables and the token and key
