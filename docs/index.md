@@ -40,9 +40,10 @@ Renovate (weekly, from `scheduled.yml`, and nothing automerges).
 - **The OCI SDK** comes as one PR a week (before 6am on Wednesday), since it releases most weekdays.
 - **Workflow pins** come from the fleet's presets.
 
-After merging, `cd.yml` builds the arm64 image and pushes it to the public `otelcol-oci` OCIR repository. It does not
-open the docker-apps PR: bump `newTag` for `iad.ocir.io/tnoff/otelcol-oci` in `images/kustomization.yaml` by hand and
-watch the archiver after the roll (the monitoring TechDocs page "Keeping the OCI forks current" has the checks). The
+After merging, `cd.yml` builds the arm64 image and pushes it to the public `otelcol-oci` OCIR repository, and its
+`trigger-bump` job dispatches `bump-image-pin` (source `otelcol-oci`) so docker-apps opens the pin PR for
+`iad.ocir.io/tnoff/otelcol-oci` in `images/kustomization.yaml`. Merge that PR to deploy it (if none appears, bump
+`newTag` by hand), and watch the archiver after the roll (the monitoring TechDocs page "Keeping the OCI forks current" has the checks). The
 collector's `batch` processor is deprecated and logs a warning at start-up; moving to exporter-level batching is a
 known piece of work.
 
