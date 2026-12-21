@@ -29,6 +29,23 @@ go tool mdatagen metadata.yaml     # after changing metadata.yaml
 cd ../../distro && go run go.opentelemetry.io/collector/cmd/builder@v$(sed -n 's/^ *otelcol_version: *//p' manifest.yaml) --config manifest.yaml
 ```
 
+## Keeping it current
+
+There is no upstream to rebase onto: this is our own code plus the collector's modules, so it is kept current by
+Renovate (weekly, from `scheduled.yml`, and nothing automerges).
+
+- **OpenTelemetry modules** (`go.opentelemetry.io/collector/**`, contrib, `go.opentelemetry.io/otel/**`) come as one PR
+  so the exporter's `go.mod` and `distro/manifest.yaml` never name different collector versions. If a PR only moves
+  one of them, fix it before merging: the manifest's `otelcol_version` is what the Dockerfile and CI build with.
+- **The OCI SDK** comes as one PR a week (before 6am on Wednesday), since it releases most weekdays.
+- **Workflow pins** come from the fleet's presets.
+
+After merging, `cd.yml` builds the arm64 image and pushes it to the public `otelcol-oci` OCIR repository. It does not
+open the docker-apps PR: bump `newTag` for `iad.ocir.io/tnoff/otelcol-oci` in `images/kustomization.yaml` by hand and
+watch the archiver after the roll (the monitoring TechDocs page "Keeping the OCI forks current" has the checks). The
+collector's `batch` processor is deprecated and logs a warning at start-up; moving to exporter-level batching is a
+known piece of work.
+
 ## Proposing it to contrib
 
 The component directory is self-contained. For a contrib PR: copy `exporter/ociobjectstorageexporter`, rename the
