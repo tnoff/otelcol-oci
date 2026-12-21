@@ -312,3 +312,84 @@ func TestUUIDv7UniqueKey(t *testing.T) {
 	require.NoError(t, exp.ConsumeLogs(t.Context(), logsFor("s", "x")))
 	assert.Regexp(t, `logs_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}\.json$`, fake.stored()[0].key)
 }
+
+// The archiver batches in the exporter's sending queue rather than in a processor: many small requests for one
+// service become one object, and two services never share one, because the routing attribute partitions the batches.
+func TestSendingQueueBatchesPerService(t *testing.T) {
+	fake := newFakeObjectStorage(t, "tnoff")
+	withFake(t, fake)
+
+	cfg := testConfig()
+	cfg.Uploader.BasePrefix = "logs"
+	cfg.Uploader.PartitionFormat = "d=%d"
+	cfg.Uploader.Compression = configcompression.TypeGzip
+	cfg.ResourceAttrsToOCI.Prefix = "service.name"
+	queue := exporterhelper.NewDefaultQueueConfig()
+	queue.QueueSize = 1000
+	queue.Sizer = exporterhelper.RequestSizerTypeItems
+	batch := exporterhelper.NewDefaultBatchConfig()
+	batch.Sizer = exporterhelper.RequestSizerTypeItems
+	batch.FlushTimeout = 300 * time.Millisecond
+	batch.MinSize = 500 // never reached: the flush timeout is what ends the batch
+	batch.MaxSize = 1000
+	queue.Batch = configoptional.Some(batch)
+	cfg.QueueSettings = configoptional.Some(queue)
+	require.NoError(t, cfg.Validate())
+
+	exp, err := NewFactory().CreateLogs(t.Context(), exportertest.NewNopSettings(NewFactory().Type()), cfg)
+	require.NoError(t, err)
+	require.NoError(t, exp.Start(t.Context(), componenttest.NewNopHost()))
+	t.Cleanup(func() { require.NoError(t, exp.Shutdown(context.Background())) })
+
+	for _, line := range []string{"a1", "a2", "a3"} {
+		require.NoError(t, exp.ConsumeLogs(t.Context(), logsFor("a", line)))
+		require.NoError(t, exp.ConsumeLogs(t.Context(), logsFor("b", line)))
+	}
+	require.Eventually(t, func() bool { return len(fake.stored()) == 2 }, 5*time.Second, 20*time.Millisecond)
+	time.Sleep(600 * time.Millisecond) // nothing else follows the two flushes
+	require.Len(t, fake.stored(), 2)
+
+	for _, o := range fake.stored() {
+		service := o.key[len("logs/"):][:1]
+		body := string(gunzip(t, o.body))
+		for _, line := range []string{"a1", "a2", "a3"} {
+			assert.Contains(t, body, `"`+line+`"`, "object for service %s", service)
+		}
+		assert.Contains(t, body, `"stringValue":"`+service+`"`)
+	}
+}
+
+// A pod that is stopped mid-batch must not lose what the queue still holds: shutdown flushes it, however far the
+// flush timeout is. (The batch processor this replaces did the same.)
+func TestSendingQueueFlushesOnShutdown(t *testing.T) {
+	fake := newFakeObjectStorage(t, "tnoff")
+	withFake(t, fake)
+
+	cfg := testConfig()
+	cfg.Uploader.BasePrefix = "logs"
+	cfg.Uploader.PartitionFormat = "d=%d"
+	cfg.Uploader.Compression = configcompression.TypeGzip
+	cfg.ResourceAttrsToOCI.Prefix = "service.name"
+	queue := exporterhelper.NewDefaultQueueConfig()
+	queue.QueueSize = 1000
+	queue.Sizer = exporterhelper.RequestSizerTypeItems
+	batch := exporterhelper.NewDefaultBatchConfig()
+	batch.Sizer = exporterhelper.RequestSizerTypeItems
+	batch.FlushTimeout = time.Hour
+	batch.MinSize = 500
+	batch.MaxSize = 1000
+	queue.Batch = configoptional.Some(batch)
+	cfg.QueueSettings = configoptional.Some(queue)
+
+	exp, err := NewFactory().CreateLogs(t.Context(), exportertest.NewNopSettings(NewFactory().Type()), cfg)
+	require.NoError(t, err)
+	require.NoError(t, exp.Start(t.Context(), componenttest.NewNopHost()))
+
+	require.NoError(t, exp.ConsumeLogs(t.Context(), logsFor("a", "pending")))
+	time.Sleep(200 * time.Millisecond)
+	require.Empty(t, fake.stored(), "held back until the flush timeout")
+
+	require.NoError(t, exp.Shutdown(context.Background()))
+	require.Len(t, fake.stored(), 1)
+	assert.Contains(t, string(gunzip(t, fake.stored()[0].body)), `"pending"`)
+}
