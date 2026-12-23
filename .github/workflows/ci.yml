@@ -28,7 +28,8 @@ jobs:
   # fails this job (set -e), which fails `CI result`: the PR is blocked rather than quietly skipped.
   changes:
     name: Detect what changed
-    runs-on: ubuntu-26.04
+    # 1 vCPU runner, listed at about a third of the per-minute rate: this job only reads a git diff or aggregates results (docker-apps#1872).
+    runs-on: ubuntu-slim
     outputs:
       tests: ${{ steps.filter.outputs.tests }}
       workflows: ${{ steps.filter.outputs.workflows }}
@@ -136,7 +137,8 @@ jobs:
     # The stable name for the branch ruleset to require; see tnoff/s3-client ci.yml for why it is not the jobs.
     if: always()
     needs: [changes, checks, test]
-    runs-on: ubuntu-26.04
+    # 1 vCPU runner, listed at about a third of the per-minute rate: this job only reads a git diff or aggregates results (docker-apps#1872).
+    runs-on: ubuntu-slim
     steps:
       - name: Summarise
         run: |
