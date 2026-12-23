@@ -13,7 +13,7 @@ RUN OCB_VERSION="v$(sed -n 's/^ *otelcol_version: *//p' manifest.yaml)" \
       --config manifest.yaml --output-path /out \
  && mv /out/otelcol-oci /otelcol-oci
 
-FROM alpine:latest@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS ca-certificates
+FROM alpine:latest@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS ca-certificates
 RUN apk add --update --no-cache ca-certificates
 
 FROM gcr.io/distroless/static-debian12@sha256:61b7ccecebc7c474a531717de80a94709d20547cdcdaf740c25876f2a8e38b44
