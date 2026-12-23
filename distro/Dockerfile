@@ -1,7 +1,7 @@
 # Builds the collector of distro/manifest.yaml with ocb, for the architecture the build runs on (arm64: the cluster
 # is OKE Ampere A1, and the default runner is arm64). The build context is the repository root, because the manifest
 # points at the exporter module next to it.
-ARG GO_VERSION=1.26.12
+ARG GO_VERSION=1.27.5
 
 FROM golang:${GO_VERSION} AS build
 ARG REVISION=unknown
